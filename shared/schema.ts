@@ -353,6 +353,15 @@ export const bookings = pgTable(
   ],
 );
 
+export const bookingAnalytics = pgTable("booking_analytics", {
+  bookingId: integer("booking_id").primaryKey().references(() => bookings.id, { onDelete: "cascade" }),
+  clientId: text("client_id"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  paidAt: timestamp("paid_at", { withTimezone: true }),
+  nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
+  sentAt: timestamp("sent_at", { withTimezone: true }),
+});
+
 // Daily breakdown for Day-by-Day bookings
 export const bookingDays = pgTable(
   "booking_days",

@@ -3063,6 +3063,17 @@
       "proceed": "Proceed to Checkout",
       "zeroTotal": "Your itinerary totals LE 0. Go back and add at least one service to check out."
     },
+    "share": {
+      "button": "Send this quote on WhatsApp",
+      "intro": "Hi Afford Egypt! I'd like to enquire about this quote.",
+      "details": "Travelers: {{travelers}} · Start date: {{date}}",
+      "dateUnknown": "Not decided",
+      "total": "Estimated total: {{amount}}",
+      "day": "Day {{day}} · {{city}} · {{price}}{{services}}",
+      "pricing": "Calculating your quote…",
+      "pricingFailed": "We couldn't calculate your quote. Try again or edit your itinerary.",
+      "retry": "Retry pricing"
+    },
     "step4": {
       "title": "Request your booking",
       "subtitle": "Enter your details and we'll confirm availability",

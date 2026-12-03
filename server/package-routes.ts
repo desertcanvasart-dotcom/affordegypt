@@ -25,6 +25,7 @@ import {
 import { adminAuth } from "./routes/shared";
 import { emailService } from "./email-service";
 import { storage } from "./database-storage";
+import { rememberBookingAnalytics } from "./services/booking-analytics";
 import { bookingToAutouraLead, queueLeadToAutoura } from "./services/autoura-lead";
 
 const publicStatus = eq(travelPackages.status, "published");
@@ -366,6 +367,7 @@ export function registerPackageRoutes(app: Express) {
       });
       // Email failure never rolls back a successfully recorded request.
       if (result.created) {
+        await rememberBookingAnalytics(result.booking.id, req.get("X-Booking-Analytics-Client"));
         // Into Autoura as a lead (never awaited, never fails the booking).
         queueLeadToAutoura(bookingToAutouraLead(result.booking, {
           what: result.title ?? `Package: ${req.params.slug}`,

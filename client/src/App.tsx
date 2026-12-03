@@ -1,4 +1,5 @@
-import { Switch, Route, Redirect, useLocation } from "wouter";
+import { Router as WouterRouter, Switch, Route, Redirect, useLocation } from "wouter";
+import { useBrowserLocation, type BrowserLocationHook } from "wouter/use-browser-location";
 import { useTranslation } from "react-i18next";
 import { MULTILINGUAL_ENABLED } from "@/config/features";
 import { queryClient } from "./lib/queryClient";
@@ -13,7 +14,7 @@ import { getAllSlugVariants } from "@/utils/slugTranslation";
 import { useEffect, lazy, Suspense, type ComponentType } from "react";
 import { ClientOnly } from "@/components/client-only";
 import { ErrorBoundary } from "@/components/error-boundary";
-import { initGA } from "./lib/analytics";
+import { initGA, isAdminPath } from "./lib/analytics";
 import { signalPrerenderReady } from "./lib/prerender";
 import { useAnalytics } from "./hooks/use-analytics";
 import Packages from "@/pages/packages";
@@ -272,6 +273,21 @@ function Router() {
   );
 }
 
+// A public document already has Google tags loaded. Crossing into or out of
+// admin starts a new document so automatic history tracking stays out of admin.
+const useSiteLocation: BrowserLocationHook = (options) => {
+  const [path, navigate] = useBrowserLocation(options);
+  return [path, (to, navigationOptions) => {
+    const destination = new URL(to, window.location.href);
+    if (destination.origin === window.location.origin && isAdminPath(path) !== isAdminPath(destination.pathname)) {
+      if (navigationOptions?.replace) window.location.replace(destination);
+      else window.location.assign(destination);
+      return;
+    }
+    navigate(to, navigationOptions);
+  }];
+};
+
 function App() {
   const { t } = useTranslation();
   // Initialize Google Analytics and Google Ads when app loads.
@@ -306,7 +322,8 @@ function App() {
 
   return (
     <ErrorBoundary>
-      <QueryClientProvider client={queryClient}>
+      <WouterRouter hook={useSiteLocation}>
+        <QueryClientProvider client={queryClient}>
           <AuthProvider>
             <TooltipProvider>
               <ClientOnly>
@@ -347,7 +364,8 @@ function App() {
               </div>
             </TooltipProvider>
           </AuthProvider>
-      </QueryClientProvider>
+        </QueryClientProvider>
+      </WouterRouter>
     </ErrorBoundary>
   );
 }

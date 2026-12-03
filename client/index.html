@@ -40,36 +40,26 @@
     </script>
     <!-- End Google Consent Mode v2 defaults -->
 
-    <!-- Google Tag Manager.
-         Google's stock snippet ends `f.parentNode.insertBefore(j, f)`, which
-         places the loader before the FIRST script in the document — now the
-         consent defaults above. At runtime that is harmless, because the
-         inline consent script has already executed by then. In the prerendered
-         snapshot it is not: Puppeteer serialises the injected tag where it
-         sits, so the built HTML shipped gtm.js ahead of the consent block and
-         a fresh browser parsed them in that order.
-
-         Appending to <head> instead is functionally identical and keeps the
-         loader after the consent defaults in both the live DOM and the
-         snapshot. Do not restore insertBefore. -->
-    <script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
-    new Date().getTime(),event:'gtm.js'});var
-    j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
-    'https://www.googletagmanager.com/gtm.js?id='+i+dl;d.head.appendChild(j);
-    })(window,document,'script','dataLayer','GTM-WJ597P5W');</script>
-    <!-- End Google Tag Manager -->
-    
-    <!-- Google Analytics. G-MWY0T7465M is duplicated in client/src/lib/analytics.ts,
-         which handles SPA route changes and Google Ads conversions — keep both in
-         sync. This tag only fires the initial pageview; wouter navigations do not
-         reload the document, so they are reported from analytics.ts instead. -->
-    <script async src="https://www.googletagmanager.com/gtag/js?id=G-MWY0T7465M"></script>
+    <!-- Admin and build previews do not load marketing or analytics tags. -->
     <script>
-      gtag('js', new Date());
-      gtag('config', 'G-MWY0T7465M');
+      (function () {
+        if (/^\/admin(?:\/|$)/i.test(location.pathname) ||
+            window.__PRERENDER_INJECTED?.isPrerender) return;
+
+        function loadTag(path) {
+          var tag = document.createElement('script');
+          tag.async = true;
+          tag.src = 'https://www.googletagmanager.com/' + path;
+          document.head.appendChild(tag);
+        }
+        dataLayer.push({'gtm.start': Date.now(), event: 'gtm.js'});
+        loadTag('gtm.js?id=GTM-WJ597P5W');
+        loadTag('gtag/js?id=G-MWY0T7465M');
+        gtag('js', new Date());
+        gtag('config', 'G-MWY0T7465M');
+      })();
     </script>
-    <!-- End Google Analytics -->
-    
+
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1" />
     <title>Afford Egypt - Budget Travel Egypt with Transparent Pricing</title>
@@ -82,11 +72,6 @@
     <meta name="theme-color" content="#0d9488">
   </head>
   <body>
-    <!-- Google Tag Manager (noscript) -->
-    <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-WJ597P5W"
-    height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
-    <!-- End Google Tag Manager (noscript) -->
-    
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

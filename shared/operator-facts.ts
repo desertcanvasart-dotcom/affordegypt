@@ -16,6 +16,7 @@ export const OPERATOR = {
   legalName: 'Capital Travel Service',
   etaaLicence: 'ETAA 2179',
   licensedSince: 2003,
+  whatsappNumber: '201100765283',
 
   /**
    * The business address, retyped in five places before it lived here and

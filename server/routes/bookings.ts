@@ -1,5 +1,6 @@
 import type { Express } from "express";
 import { storage } from "../database-storage";
+import { rememberBookingAnalytics, revokeBookingAnalytics } from "../services/booking-analytics";
 import { emailService } from "../email-service";
 import { insertBookingSchema } from "@shared/schema";
 import { validateBody } from "../middleware/validate";
@@ -22,6 +23,15 @@ import {
 // totals and freezes a quote; client-supplied totals are never trusted.
 // Extracted from routes.ts (see refactor: split routes).
 export function registerBookingRoutes(app: Express): void {
+  app.delete("/api/booking-analytics/consent", async (req, res) => {
+    try {
+      await revokeBookingAnalytics(req.get("X-Booking-Analytics-Client"));
+      res.sendStatus(204);
+    } catch {
+      res.sendStatus(503);
+    }
+  });
+
   // Create booking
   app.post("/api/bookings", validateBody(bookingRequestSchema), async (req, res) => {
     try {
@@ -85,6 +95,7 @@ export function registerBookingRoutes(app: Express): void {
 
       const validatedData = insertBookingSchema.parse(bookingData);
       const booking = await storage.createBooking(validatedData);
+      await rememberBookingAnalytics(booking.id, req.get("X-Booking-Analytics-Client"));
       // Into Autoura as a lead (never awaited, never fails the booking).
       queueLeadToAutoura(bookingToAutouraLead(booking, {
         what: "Quote builder request",
@@ -346,6 +357,7 @@ export function registerBookingRoutes(app: Express): void {
         bookingStatus: "pending",
         module: "transfer_only",
       } as any);
+      await rememberBookingAnalytics(booking.id, req.get("X-Booking-Analytics-Client"));
       queueLeadToAutoura(bookingToAutouraLead(booking, {
         what: "Transfer booking request",
         travelers: Number(travelers ?? passengers) || null,
@@ -391,7 +403,7 @@ export function registerBookingRoutes(app: Express): void {
         return res.status(404).json({ message: "Booking not found" });
       }
 
-      await storage.updateBookingStatus(id, status);
+      await storage.updateBookingFromAdmin(id, { bookingStatus: status });
       res.json({ message: "Booking status updated successfully" });
     } catch (error: any) {
       console.error("Error updating booking status:", error);
@@ -410,7 +422,7 @@ export function registerBookingRoutes(app: Express): void {
         return res.status(404).json({ message: "Booking not found" });
       }
 
-      await storage.updateBookingPaymentStatus(id, paymentStatus);
+      await storage.updateBookingFromAdmin(id, { paymentStatus });
       res.json({ message: "Payment status updated successfully" });
     } catch (error: any) {
       console.error("Error updating payment status:", error);

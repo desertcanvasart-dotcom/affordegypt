@@ -19,7 +19,7 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "
 import { apiRequest } from "@/lib/queryClient";
 import { formatEGP } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
-import { hasSentLead, markLeadSent, trackQualifiedLead } from "@/lib/analytics";
+import { bookingAnalyticsHeaders, trackBookingRequest } from "@/lib/analytics";
 
 // A factory, not a module constant: the validation messages are translated, so
 // the schema must be built after i18next is available and rebuilt when the
@@ -118,29 +118,6 @@ export default function BookPage() {
     }
   }, [quote, form]);
 
-  // Report the quote as a lead ("Request quotes" goal in Ads, via the imported
-  // GA4 event `qualify_lead`).
-  //
-  // This page does not create the quote — it loads one by id — so the lead may
-  // already have been reported when the quote was created in the builder. The
-  // shared per-quote marker makes this a no-op in that case, and the only
-  // reports that get through are quotes that reached /book without ever being
-  // counted (a saved quote opened later, or a shared /book/:id link).
-  useEffect(() => {
-    if (!quote?.id) return;
-    if (hasSentLead(quote.id)) return;
-
-    const quoteValue = Number(
-      quote?.jsonBlob?.totalAmount ?? quote?.total ?? NaN,
-    );
-    trackQualifiedLead({
-      quoteId: quote.id,
-      value: Number.isFinite(quoteValue) && quoteValue > 0 ? quoteValue : undefined,
-      currency: 'EGP',
-    });
-    markLeadSent(quote.id);
-  }, [quote]);
-
   // Scroll to top when component mounts
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -148,7 +125,7 @@ export default function BookPage() {
 
   const bookingMutation = useMutation({
     mutationFn: async (bookingData: any) => {
-      const response = await apiRequest("POST", "/api/bookings", bookingData);
+      const response = await apiRequest("POST", "/api/bookings", bookingData, bookingAnalyticsHeaders());
       if (!response.ok) {
         // Status only: the response body can echo back what we posted, which
         // is the customer's name, email and phone.
@@ -157,6 +134,7 @@ export default function BookPage() {
       return response.json();
     },
     onSuccess: (booking) => {
+      trackBookingRequest(booking, "saved_quote");
       toast({
         title: t("booking.successTitle"),
         description: t("booking.successBody", { reference: booking.bookingReference }),

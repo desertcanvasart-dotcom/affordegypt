@@ -18,9 +18,10 @@ export async function apiRequest(
   method: string,
   url: string,
   data?: unknown | undefined,
+  extraHeaders?: Record<string, string>,
 ): Promise<Response> {
   const token = localStorage.getItem("auth_token");
-  const headers: Record<string, string> = data ? { "Content-Type": "application/json" } : {};
+  const headers: Record<string, string> = { ...(data ? { "Content-Type": "application/json" } : {}), ...extraHeaders };
   
   if (token) {
     headers["Authorization"] = `Bearer ${token}`;

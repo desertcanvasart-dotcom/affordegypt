@@ -3063,6 +3063,17 @@
       "proceed": "Weiter zur Kasse",
       "zeroTotal": "Ihr Reiseplan beläuft sich auf LE 0. Gehen Sie zurück und fügen Sie mindestens eine Leistung hinzu, um zur Kasse zu gehen."
     },
+    "share": {
+      "button": "Dieses Angebot per WhatsApp senden",
+      "intro": "Hallo Afford Egypt! Ich habe eine Frage zu diesem Angebot.",
+      "details": "Reisende: {{travelers}} · Reisebeginn: {{date}}",
+      "dateUnknown": "Noch offen",
+      "total": "Geschätzter Gesamtpreis: {{amount}}",
+      "day": "Tag {{day}} · {{city}} · {{price}}{{services}}",
+      "pricing": "Ihr Angebot wird berechnet …",
+      "pricingFailed": "Ihr Angebot konnte nicht berechnet werden. Versuchen Sie es erneut oder ändern Sie Ihren Reiseplan.",
+      "retry": "Preis neu berechnen"
+    },
     "step4": {
       "title": "Buchung anfragen",
       "subtitle": "Geben Sie Ihre Daten ein – wir bestätigen die Verfügbarkeit",

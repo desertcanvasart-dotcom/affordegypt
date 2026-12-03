@@ -1,3 +1,6 @@
+import { analyticsClientId, BOOKING_ANALYTICS_HEADER, readConsent } from "./consent";
+import { isPrerendering } from "./prerender";
+
 // Define the gtag function globally
 declare global {
   interface Window {
@@ -27,8 +30,25 @@ declare global {
 const GA_MEASUREMENT_ID = import.meta.env.VITE_GA_MEASUREMENT_ID || 'G-MWY0T7465M';
 const GOOGLE_ADS_ID = import.meta.env.VITE_GOOGLE_ADS_ID || 'AW-17431672142';
 
+export function isAdminPath(path: string): boolean {
+  return /^\/admin(?:\/|$)/i.test(path);
+}
+
+function canTrack(): boolean {
+  return typeof window !== "undefined" && typeof window.gtag === "function" &&
+    !isAdminPath(window.location.pathname) && !isPrerendering();
+}
+
+/** Only a visitor who granted analytics consent can be matched to a later deposit. */
+export function bookingAnalyticsHeaders(): Record<string, string> {
+  if (!canTrack() || readConsent() !== "granted") return {};
+  const clientId = analyticsClientId();
+  return clientId ? { [BOOKING_ANALYTICS_HEADER]: clientId } : {};
+}
+
 // Initialize Google Analytics and Google Ads
 export const initGA = () => {
+  if (!canTrack()) return;
   const googleAdsId = GOOGLE_ADS_ID;
 
   // Google Analytics is now loaded directly in HTML head, so we just need to handle Google Ads
@@ -116,7 +136,7 @@ export function initContactLinkTracking(): void {
       const a = target?.closest?.('a[href]') as HTMLAnchorElement | null;
       if (!a) return;
       const hit = classifyContactLink(a.getAttribute('href') ?? '');
-      if (!hit || !window.gtag) return;
+      if (!hit || !canTrack()) return;
       window.gtag('event', hit.event, {
         link_url: hit.linkUrl,
         link_text: (a.textContent ?? '').trim().slice(0, 100) || undefined,
@@ -129,7 +149,7 @@ export function initContactLinkTracking(): void {
 
 // Track page views - useful for single-page applications
 export const trackPageView = (url: string) => {
-  if (typeof window === 'undefined' || !window.gtag) return;
+  if (!canTrack()) return;
   
   const measurementId = GA_MEASUREMENT_ID;
   const googleAdsId = GOOGLE_ADS_ID;
@@ -156,7 +176,7 @@ export const trackEvent = (
   label?: string, 
   value?: number
 ) => {
-  if (typeof window === 'undefined' || !window.gtag) return;
+  if (!canTrack()) return;
   
   window.gtag('event', action, {
     event_category: category,
@@ -165,131 +185,30 @@ export const trackEvent = (
   });
 };
 
-/**
- * Cross-page de-duplication for booking conversions.
- *
- * A booking can be reported from two places: the quote builder, immediately
- * after checkout succeeds, and booking-confirmation.tsx, if the customer later
- * opens the link from their email. Both must agree on whether a reference has
- * already been reported, so the marker key lives here rather than being spelled
- * out at each call site.
- *
- * This is only the local half. transaction_id is the half that survives a
- * different device or cleared storage.
- */
-const conversionMarkerKey = (reference: string) => `conversion_sent:${reference}`;
-
-export function hasSentConversion(reference: string): boolean {
+/** All booking entry points call this only after a successful server response. */
+export function trackBookingRequest(
+  booking: { bookingReference?: string; totalAmount?: string | number; currency?: string },
+  source: "quote_builder" | "saved_quote" | "package" | "transfer",
+): void {
+  if (!booking.bookingReference || !canTrack()) return;
+  const marker = `booking_request_sent:${booking.bookingReference}`;
   try {
-    return !!localStorage.getItem(conversionMarkerKey(reference));
+    if (localStorage.getItem(marker)) return;
   } catch {
-    // Private mode / storage disabled — treat as not yet sent and let
-    // transaction_id de-duplicate, rather than dropping the conversion.
-    return false;
+    // Storage restrictions should not suppress the request event.
+  }
+
+  trackEvent("booking_request", source);
+  // Google Ads already imports qualify_lead. Keep the name, and record it
+  // once the traveler submits their details instead of on a quote page view.
+  const value = Number(booking.totalAmount);
+  window.gtag("event", "qualify_lead", {
+    event_category: source,
+    ...(Number.isFinite(value) && value > 0 ? { value, currency: booking.currency ?? "EGP" } : {}),
+  });
+  try {
+    localStorage.setItem(marker, "1");
+  } catch {
+    // Requests still work with storage disabled.
   }
 }
-
-export function markConversionSent(reference: string): void {
-  try {
-    localStorage.setItem(conversionMarkerKey(reference), '1');
-  } catch {}
-}
-
-/**
- * The same idea for `qualify_lead`, keyed by quote id.
- *
- * A quote can be reported from the builder (which creates it) and from /book
- * (which only reads one someone else created). Without a shared marker, a
- * visitor who checks out and then opens /book for that quote would be counted
- * as two leads. Separate namespace from the booking marker so the two can never
- * mask each other.
- */
-const leadMarkerKey = (quoteId: number | string) => `lead_sent:${quoteId}`;
-
-export function hasSentLead(quoteId: number | string): boolean {
-  try {
-    return !!localStorage.getItem(leadMarkerKey(quoteId));
-  } catch {
-    return false;
-  }
-}
-
-export function markLeadSent(quoteId: number | string): void {
-  try {
-    localStorage.setItem(leadMarkerKey(quoteId), '1');
-  } catch {}
-}
-
-/**
- * Reports a quote request as a GA4 `qualify_lead` event.
- *
- * Ads imports this as "Afford Egypt (web) qualify_lead", the action behind the
- * "Request quotes" goal. As with `purchase`, the event name is the join key —
- * it must stay exactly `qualify_lead`.
- */
-export const trackQualifiedLead = (args: {
-  quoteId?: number | string;
-  value?: number;
-  currency?: string;
-}) => {
-  if (typeof window === 'undefined' || !window.gtag) return;
-
-  window.gtag('event', 'qualify_lead', {
-    value: args.value,
-    currency: args.currency ?? 'EGP',
-    quote_id: args.quoteId,
-  });
-};
-
-/**
- * Whether a booking should be reported as a conversion right now.
- *
- * Pure so the policy is testable without a live booking — creating one would
- * mean writing to the production database.
- */
-export function shouldSendBookingConversion(
-  booking: { bookingReference?: string; bookingStatus?: string } | undefined | null,
-  alreadySent: boolean,
-): boolean {
-  if (!booking?.bookingReference) return false;
-  // A cancelled booking is not a conversion. Every other status — including
-  // `pending`, the normal state immediately after checkout — means a real
-  // booking was placed.
-  if (booking.bookingStatus === 'cancelled') return false;
-  return !alreadySent;
-}
-
-/**
- * Reports a completed booking as a GA4 `purchase` event.
- *
- * This account imports its conversions from GA4 rather than firing Google Ads
- * website tags: in Ads, "Afford Egypt (web) purchase" has conversion source
- * "Website (Google Analytics (GA4))". Google auto-names imported actions
- * `<property> (web) <event_name>`, so the event below MUST stay named exactly
- * `purchase` — that string is the join key between the site and the Ads
- * conversion action. Renaming it silently detaches the conversion.
- *
- * There is deliberately no `send_to`/conversion-label here. Labels belong to
- * Ads-native website tags; for a GA4 import the event travels GA4 -> Ads on its
- * own, and a send_to aimed at a made-up label would simply be discarded.
- *
- * `transaction_id` is the booking reference. GA4 de-duplicates purchases on it,
- * so a customer reloading, bookmarking or sharing the confirmation URL — or
- * opening it on a second device, where localStorage cannot help — still counts
- * once.
- */
-export const trackPurchase = (args: {
-  transactionId: string;
-  value?: number;
-  currency?: string;
-  items?: Array<Record<string, unknown>>;
-}) => {
-  if (typeof window === 'undefined' || !window.gtag) return;
-
-  window.gtag('event', 'purchase', {
-    transaction_id: args.transactionId,
-    value: args.value,
-    currency: args.currency ?? 'EGP',
-    items: args.items ?? [],
-  });
-};
