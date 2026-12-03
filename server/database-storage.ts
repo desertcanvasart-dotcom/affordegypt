@@ -15,6 +15,7 @@ import {
 } from "@shared/schema";
 import { GUIDE_DAILY_PRICE_BY_LANGUAGE } from "@shared/guide-pricing";
 import { db } from "./db";
+import { recordConfirmedDeposit } from "./services/booking-analytics";
 import { eq, and, desc } from "drizzle-orm";
 
 export interface IStorage {
@@ -92,7 +93,7 @@ export interface IStorage {
   getUserBookings(userId: number): Promise<Booking[]>;
   createBooking(booking: InsertBooking): Promise<Booking>;
   updateBookingPaymentStatus(id: number, status: string, paymentIntentId?: string): Promise<Booking>;
-  updateBookingStatus(id: number, status: string): Promise<Booking>;
+  updateBookingFromAdmin(id: number, change: { bookingStatus?: string; paymentStatus?: string }): Promise<Booking>;
   markEmailSent(id: number, emailType: 'confirmation' | 'reminder'): Promise<Booking>;
   generateBookingReference(): string;
   deleteBooking(id: number): Promise<void>;
@@ -582,16 +583,18 @@ export class DatabaseStorage implements IStorage {
     return booking;
   }
 
-  async updateBookingStatus(id: number, status: string): Promise<Booking> {
-    const [booking] = await db
-      .update(bookings)
-      .set({ 
-        bookingStatus: status,
-        updatedAt: new Date()
-      })
-      .where(eq(bookings.id, id))
-      .returning();
-    return booking;
+  async updateBookingFromAdmin(
+    id: number,
+    change: { bookingStatus?: string; paymentStatus?: string },
+  ): Promise<Booking> {
+    return db.transaction(async tx => {
+      const [booking] = await tx.update(bookings)
+        .set({ ...change, updatedAt: new Date() })
+        .where(eq(bookings.id, id))
+        .returning();
+      if (booking) await recordConfirmedDeposit(tx, booking.id, change);
+      return booking;
+    });
   }
 
   async markEmailSent(id: number, emailType: 'confirmation' | 'reminder'): Promise<Booking> {

@@ -1,3 +1,4 @@
+import { bookingAnalyticsHeaders, trackBookingRequest } from "@/lib/analytics";
 import PackageAccommodation from "@/components/package-accommodation";
 import PackageConcept from "@/components/package-concept";
 import { useRef, useState } from "react";
@@ -94,7 +95,7 @@ export default function PackageDetail() {
         `/api/packages/${encodeURIComponent(slug!)}/bookings`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...bookingAnalyticsHeaders() },
           body: JSON.stringify({ ...payload, requestKey: request.current.key }),
         },
       );
@@ -110,6 +111,7 @@ export default function PackageDetail() {
         throw new Error(t("packages.bookingError"));
       }
       const booking = await response.json();
+      if (response.status === 201) trackBookingRequest(booking, "package");
       navigate(
         `/booking-confirmation/${encodeURIComponent(booking.bookingReference)}`,
       );

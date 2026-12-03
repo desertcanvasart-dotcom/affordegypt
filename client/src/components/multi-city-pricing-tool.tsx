@@ -1,6 +1,6 @@
 import { CurrencyEstimate, TourPrice } from "@/components/currency-estimate";
 import { useState, useEffect, useRef, useMemo } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Trans, useTranslation } from 'react-i18next';
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -14,7 +14,6 @@ import { Separator } from "@/components/ui/separator";
 import { Calendar, Users, MapPin, Plus, Calculator, ChevronDown, X, BookOpen, DollarSign, Clock, Star, MapPinned, Check, ChevronRight, ChevronLeft, CreditCard, Package, Ticket } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { apiRequest } from "@/lib/queryClient";
 import { formatEGP } from "@/lib/utils";
 import QuoteManager from "@/components/quote-manager";
 import CatalogServicePicker, {
@@ -28,15 +27,8 @@ import { AddOnsSearch } from "@/components/addons-search";
 import EntranceFeesSearch from "@/components/entrance-fees-search";
 import { useTranslatedQuery } from "@/hooks/useTranslatedQuery";
 import { useAuth } from "@/hooks/useAuth";
-import {
-  hasSentConversion,
-  hasSentLead,
-  markConversionSent,
-  markLeadSent,
-  trackEvent,
-  trackPurchase,
-  trackQualifiedLead,
-} from "@/lib/analytics";
+import { bookingAnalyticsHeaders, trackBookingRequest, trackEvent } from "@/lib/analytics";
+import { OPERATOR } from "@shared/operator-facts";
 import { useLocation } from "wouter";
 import {
   blockersForStep as sharedBlockersForStep,
@@ -70,6 +62,24 @@ interface CityService {
     unitType?: string;
     price?: string;
   }>;
+}
+
+interface ItineraryPrice {
+  totalAmount: number;
+  perPersonAmount: number;
+  travelers: number;
+  breakdown: Array<{
+    city: string;
+    routes: number;
+    guide: number;
+    attractions: number;
+    addOns: number;
+    total: number;
+  }>;
+}
+
+function formatQuoteAmount(amount: number): string {
+  return new Intl.NumberFormat("en", { style: "currency", currency: "EGP" }).format(amount);
 }
 
 interface AddOn {
@@ -161,7 +171,7 @@ function LivePriceSummary({
   ctaLabel,
   ctaDisabled,
 }: {
-  totalPricing: any;
+  totalPricing: ItineraryPrice | undefined;
   onContinue?: () => void;
   ctaLabel?: string;
   ctaDisabled?: boolean;
@@ -240,7 +250,6 @@ export default function MultiCityPricingTool() {
   
   // Core state
   const [cityServices, setCityServices] = useState<CityService[]>([]);
-  const [totalPricing, setTotalPricing] = useState<any>(null);
   const [travelDate, setTravelDate] = useState<string | null>('');
   const [justExploring, setJustExploring] = useState<boolean>(false);
   const [tripDuration, setTripDuration] = useState<string>('');
@@ -262,6 +271,8 @@ export default function MultiCityPricingTool() {
   const [globalTravelers, setGlobalTravelers] = useState<number>(1);
   
   // Checkout form state
+  const [submitting, setSubmitting] = useState(false);
+  const bookingInProgress = useRef(false);
   const [checkoutData, setCheckoutData] = useState({
     name: '',
     email: '',
@@ -305,27 +316,57 @@ export default function MultiCityPricingTool() {
 
   const { data: entranceFees = [] } = useTranslatedQuery<any[]>("/api/entrance-fees");
 
-  // Calculate pricing mutation
-  const pricingMutation = useMutation({
-    mutationFn: async (services: CityService[]) => {
-      const response = await apiRequest("POST", "/api/pricing/calculate", {
-        cityServices: services
+  // The response breakdown has one entry per submitted day, in itinerary
+  // order. Key the preview by that itinerary so an older response cannot
+  // replace the totals after a visitor edits, adds, or removes a day.
+  const pricing = useQuery<ItineraryPrice>({
+    queryKey: ["/api/pricing/calculate", cityServices],
+    enabled: cityServices.length > 0,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const response = await fetch("/api/pricing/calculate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cityServices }),
+        signal,
       });
+      if (!response.ok) throw new Error(`Pricing failed: ${response.status}`); // i18n-exempt: internal error
       return response.json();
     },
-    onSuccess: (data) => {
-      setTotalPricing(data);
-    }
   });
-
-  // Remove auto-initialization - let user add first city manually
-
-  // Recalculate pricing when city services change
-  useEffect(() => {
-    if (cityServices.length > 0) {
-      pricingMutation.mutate(cityServices);
+  const totalPricing = pricing.data;
+  const hasQuote = !pricing.isFetching && !pricing.isError && (totalPricing?.totalAmount ?? 0) > 0;
+  const pricedDays = cityServices.flatMap((day, index) => {
+    const price = totalPricing?.breakdown[index]?.total ?? 0;
+    if (price <= 0) return [];
+    const services = day.selectedServices.map((service) => service.name ?? service.slug);
+    if (day.selectedGuide) {
+      services.push(t("quoteBuilder.step3.guideLine", {
+        language: day.selectedGuide.language,
+        hours: day.selectedGuide.duration,
+      }));
     }
-  }, [cityServices]);
+    services.push(...day.selectedAttractions, ...day.selectedAddOns.map((addOn) => addOn.name));
+    return [t("quoteBuilder.share.day", {
+      day: day.dayNumber,
+      city: day.cityName,
+      price: formatQuoteAmount(price),
+      services: services.length ? ` · ${services.join(", ")}` : "",
+      interpolation: { escapeValue: false },
+    })];
+  });
+  const quoteMessage = totalPricing && [
+    t("quoteBuilder.share.intro"),
+    t("quoteBuilder.share.details", {
+      travelers: totalPricing.travelers,
+      date: travelDate || t("quoteBuilder.share.dateUnknown"),
+    }),
+    t("quoteBuilder.share.total", { amount: formatQuoteAmount(totalPricing.totalAmount) }),
+    ...pricedDays,
+  ].join("\n");
+  const quoteWhatsApp = hasQuote && quoteMessage
+    ? `https://wa.me/${OPERATOR.whatsappNumber}?text=${encodeURIComponent(quoteMessage)}`
+    : undefined;
 
   // Phase C deep-link: ?service=<slug>&city=<city> on landing.
   // The "Book this" buttons on the six service-area pages link here.
@@ -485,7 +526,7 @@ export default function MultiCityPricingTool() {
     travelDate,
     justExploring,
     days: cityServices,
-    totalAmount: totalPricing?.totalAmount ?? 0,
+    totalAmount: hasQuote ? totalPricing?.totalAmount ?? 0 : 0,
   };
 
   // The shared rules return reason codes; the words live in the locale files.
@@ -1142,7 +1183,7 @@ export default function MultiCityPricingTool() {
                   {/* Day-by-Day Breakdown */}
                   <Accordion type="multiple" defaultValue={cityServices.map((c) => `review-day-${c.dayNumber}`)} className="space-y-4">
                     {cityServices.map((city, index) => {
-                      const cityBreakdown = totalPricing?.breakdown?.find((b: any) => b.city === city.cityName);
+                      const dayPrice = totalPricing?.breakdown[index];
                       
                       return (
                         <AccordionItem key={index} value={`review-day-${city.dayNumber}`} className="border rounded-lg">
@@ -1154,7 +1195,7 @@ export default function MultiCityPricingTool() {
                                 <span className="font-semibold">{city.cityName}</span>
                               </div>
                               <div className="ml-auto mr-2">
-                                <span className="text-sm font-semibold"><TourPrice amount={cityBreakdown?.total} /></span>
+                                <span className="text-sm font-semibold"><TourPrice amount={dayPrice?.total} /></span>
                               </div>
                             </div>
                           </AccordionTrigger>
@@ -1248,6 +1289,20 @@ export default function MultiCityPricingTool() {
                       price panel deliberately renders no button here so there
                       is exactly one "Proceed to Checkout" on screen. */}
                   <div className="pt-6 border-t">
+                    {quoteWhatsApp && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="w-full mb-3"
+                        onClick={() => {
+                          trackEvent("quote_whatsapp_click", "quote_builder");
+                          // Keep the itinerary out of GA's automatic outbound link URLs.
+                          window.open(quoteWhatsApp, "_blank", "noopener,noreferrer");
+                        }}
+                      >
+                        {t("quoteBuilder.share.button")}
+                      </Button>
+                    )}
                     <div className="flex flex-col-reverse sm:flex-row justify-center sm:justify-between gap-3">
                       <Button
                         variant="outline"
@@ -1260,7 +1315,7 @@ export default function MultiCityPricingTool() {
                       </Button>
                       <Button
                         onClick={goToNextStep}
-                        disabled={!(totalPricing && totalPricing.totalAmount > 0)}
+                        disabled={!hasQuote}
                         size="lg"
                         className="bg-gradient-to-r from-primary to-blue-600 w-full sm:w-auto"
                       >
@@ -1268,10 +1323,16 @@ export default function MultiCityPricingTool() {
                         <ChevronRight className="w-4 h-4 ml-2" />
                       </Button>
                     </div>
-                    {!(totalPricing && totalPricing.totalAmount > 0) && (
-                      <p role="status" className="mt-3 text-sm text-red-600 text-center sm:text-right">
-                        {t('quoteBuilder.step3.zeroTotal')}
+                    {!hasQuote && (
+                      <p role="status" className="mt-3 text-sm text-center sm:text-right">
+                        {t(pricing.isFetching ? "quoteBuilder.share.pricing" :
+                          pricing.isError ? "quoteBuilder.share.pricingFailed" : "quoteBuilder.step3.zeroTotal")}
                       </p>
+                    )}
+                    {pricing.isError && (
+                      <Button variant="link" onClick={() => void pricing.refetch()}>
+                        {t("quoteBuilder.share.retry")}
+                      </Button>
                     )}
                     <FieldError id="step3-total-error" message={stepErrors.total} />
                   </div>
@@ -1476,7 +1537,9 @@ export default function MultiCityPricingTool() {
                       {/* Submit Button */}
                       <Button
                         className="w-full bg-gradient-to-r from-primary to-blue-600 h-11"
+                        disabled={submitting || !hasQuote}
                         onClick={async () => {
+                          if (bookingInProgress.current || !hasQuote) return;
                           // Validation
                           if (!checkoutData.name.trim()) {
                             alert(t('quoteBuilder.validation.name'));
@@ -1499,6 +1562,8 @@ export default function MultiCityPricingTool() {
                             return;
                           }
                           
+                          bookingInProgress.current = true;
+                          setSubmitting(true);
                           try {
                             // Create quote first
                             const quoteData = {
@@ -1526,23 +1591,11 @@ export default function MultiCityPricingTool() {
                             if (!quoteResponse.ok) throw new Error('Failed to create quote');
                             const quote = await quoteResponse.json();
 
-                            // "Request quotes" goal in Google Ads, via the
-                            // imported GA4 event `qualify_lead`. Marked so that
-                            // opening /book/:id for this same quote later does
-                            // not report a second lead.
-                            if (quote?.id && !hasSentLead(quote.id)) {
-                              trackQualifiedLead({
-                                quoteId: quote.id,
-                                value: totalPricing?.totalAmount,
-                                currency: 'EGP',
-                              });
-                              markLeadSent(quote.id);
-                            }
-
                             // Create booking with quote
                             const bookingData = {
                               quoteId: quote.id,
                               travelDate,
+                              travelers: globalTravelers,
                               customerName: checkoutData.name,
                               customerEmail: checkoutData.email,
                               customerPhone: checkoutData.phone,
@@ -1554,43 +1607,14 @@ export default function MultiCityPricingTool() {
 
                             const bookingResponse = await fetch('/api/bookings', {
                               method: 'POST',
-                              headers: { 'Content-Type': 'application/json' },
+                              headers: { 'Content-Type': 'application/json', ...bookingAnalyticsHeaders() },
                               body: JSON.stringify(bookingData)
                             });
 
                             if (!bookingResponse.ok) throw new Error('Failed to create booking');
                             const booking = await bookingResponse.json();
 
-                            // Report the purchase HERE, not only on
-                            // booking-confirmation.tsx. The builder now navigates
-                            // there on success, but reporting here first keeps the
-                            // conversion even if that page fails to load the
-                            // booking. markConversionSent keeps the
-                            // confirmation page from reporting it a second time
-                            // when they do.
-                            if (booking?.bookingReference
-                                && !hasSentConversion(booking.bookingReference)) {
-                              const bookedValue = Number(totalPricing?.totalAmount);
-                              trackPurchase({
-                                transactionId: booking.bookingReference,
-                                value: Number.isFinite(bookedValue) && bookedValue > 0
-                                  ? bookedValue
-                                  : undefined,
-                                currency: 'EGP',
-                                items: [{
-                                  item_id: booking.bookingReference,
-                                  item_name: 'Egypt trip booking', // i18n-exempt: GA4 item name, not UI
-                                  item_category: 'trip',
-                                  price: Number.isFinite(bookedValue) && bookedValue > 0
-                                    ? bookedValue
-                                    : undefined,
-                                  quantity: 1,
-                                }],
-                              });
-                              markConversionSent(booking.bookingReference);
-                            }
-
-                            trackEvent('booking_request', 'quote_builder', undefined, Number(totalPricing?.totalAmount) || undefined);
+                            trackBookingRequest(booking, "quote_builder");
 
                             // Send the traveller to the confirmation page, which
                             // spells out what happens next (we confirm within 24h,
@@ -1624,6 +1648,9 @@ export default function MultiCityPricingTool() {
                           } catch (error) {
                             console.error('Booking error:', error); // i18n-exempt: console, not UI
                             alert(t('quoteBuilder.validation.submitFailed'));
+                          } finally {
+                            bookingInProgress.current = false;
+                            setSubmitting(false);
                           }
                         }}
                         data-testid="button-submit-booking"

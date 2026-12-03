@@ -3063,6 +3063,17 @@
       "proceed": "Continuar al pago",
       "zeroTotal": "Su itinerario suma LE 0. Vuelva atrás y añada al menos un servicio para poder pagar."
     },
+    "share": {
+      "button": "Enviar este presupuesto por WhatsApp",
+      "intro": "¡Hola, Afford Egypt! Quisiera consultar sobre este presupuesto.",
+      "details": "Viajeros: {{travelers}} · Fecha de inicio: {{date}}",
+      "dateUnknown": "Por decidir",
+      "total": "Total estimado: {{amount}}",
+      "day": "Día {{day}} · {{city}} · {{price}}{{services}}",
+      "pricing": "Estamos calculando su presupuesto…",
+      "pricingFailed": "No pudimos calcular su presupuesto. Vuelva a intentarlo o edite su itinerario.",
+      "retry": "Volver a calcular"
+    },
     "step4": {
       "title": "Solicite su reserva",
       "subtitle": "Introduzca sus datos y confirmaremos la disponibilidad",

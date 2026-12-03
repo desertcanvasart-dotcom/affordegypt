@@ -4,6 +4,7 @@ import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
 import { seedServices } from "./seed-services";
+import { startBookingAnalytics } from "./services/booking-analytics";
 
 const app = express();
 app.use(express.json());
@@ -42,6 +43,7 @@ app.use((req, res, next) => {
 (async () => {
   // Complete the additive package migration and seed approved programs before serving.
   await initializePackages();
+  await startBookingAnalytics();
   // Seed services data if needed
   try {
     await seedServices();

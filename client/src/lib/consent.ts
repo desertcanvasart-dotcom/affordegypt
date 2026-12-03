@@ -26,6 +26,12 @@ const GATED_SIGNALS = [
   "analytics_storage",
 ] as const;
 
+export const BOOKING_ANALYTICS_HEADER = "X-Booking-Analytics-Client";
+
+export function analyticsClientId(): string | undefined {
+  return document.cookie.match(/(?:^|;\s*)_ga=GA\d+\.\d+\.(\d{1,20}\.\d{1,20})(?:;|$)/)?.[1];
+}
+
 /** null when the visitor has not answered yet — the banner's trigger. */
 export function readConsent(): ConsentChoice | null {
   try {
@@ -46,6 +52,16 @@ export function readConsent(): ConsentChoice | null {
  * measured for that session rather than silently ignored.
  */
 export function writeConsent(choice: ConsentChoice): void {
+  if (choice === "denied" && readConsent() === "granted") {
+    const clientId = analyticsClientId();
+    if (clientId) {
+      void fetch("/api/booking-analytics/consent", {
+        method: "DELETE",
+        headers: { [BOOKING_ANALYTICS_HEADER]: clientId },
+        keepalive: true,
+      }).catch(() => {});
+    }
+  }
   try {
     localStorage.setItem(CONSENT_STORAGE_KEY, choice);
   } catch {

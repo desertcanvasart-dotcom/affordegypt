@@ -1,7 +1,6 @@
 import { createPackageConfirmationPDF } from "@/lib/package-confirmation-pdf";
 import PackageBookingSummary from "@/components/package-booking-summary";
 import { TourPrice } from "@/components/currency-estimate";
-import { useEffect } from "react";
 import { useRoute } from "wouter";
 import { CheckCircle, Clock, AlertCircle, Download, DollarSign } from "lucide-react";
 import jsPDF from 'jspdf';
@@ -15,13 +14,6 @@ import { Separator } from "@/components/ui/separator";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { formatEGP } from "@/lib/utils";
-import {
-  hasSentConversion,
-  markConversionSent,
-  shouldSendBookingConversion,
-  trackPurchase,
-} from "@/lib/analytics";
-
 type BookingStatus = 'pending' | 'confirmed' | 'cancelled' | 'completed';
 
 export default function BookingConfirmation() {
@@ -38,48 +30,6 @@ export default function BookingConfirmation() {
   const { data: routes = [] } = useQuery<any[]>({
     queryKey: ["/api/routes"],
   });
-
-  // Report the booking as a GA4 `purchase`, exactly once per booking reference.
-  // Google Ads imports that event as the "Afford Egypt (web) purchase"
-  // conversion action — see trackPurchase for why the event name is load-bearing.
-  //
-  // This page is a permalink: customers reload it, bookmark it, and get it by
-  // email, so firing on every mount would inflate the count. Two independent
-  // guards prevent that — a localStorage marker keyed by reference (stops the
-  // send locally) and transaction_id (lets GA4 de-duplicate even across
-  // devices, where localStorage can't help).
-  //
-  // Cancelled bookings are excluded; everything else means a real booking was
-  // placed, including `pending`, which is the normal state right after checkout.
-  useEffect(() => {
-    const booking = bookingData?.booking;
-    if (!booking?.bookingReference) return;
-
-    // The quote builder already reports the purchase at checkout, so for the
-    // common path this marker is set before the customer ever opens this page
-    // from their email — this call is the fallback for the /book flow and for
-    // anyone whose checkout-time event didn't get through.
-    if (!shouldSendBookingConversion(booking, hasSentConversion(booking.bookingReference))) return;
-
-    const value = Number(booking.totalAmount);
-
-    trackPurchase({
-      transactionId: booking.bookingReference,
-      value: Number.isFinite(value) && value > 0 ? value : undefined,
-      currency: "EGP",
-      items: [
-        {
-          item_id: booking.bookingReference,
-          item_name: "Egypt trip booking", // i18n-exempt: GA4 item name, not UI
-          item_category: "trip",
-          price: Number.isFinite(value) && value > 0 ? value : undefined,
-          quantity: 1,
-        },
-      ],
-    });
-
-    markConversionSent(booking.bookingReference);
-  }, [bookingData]);
 
   // The guide's language is stored on the booking as an English word
   // ("English", "French"). Rendering it raw gave "Guía en English" on the

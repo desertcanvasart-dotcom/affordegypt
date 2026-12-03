@@ -3063,6 +3063,17 @@
       "proceed": "Passer au paiement",
       "zeroTotal": "Votre itinéraire totalise LE 0. Revenez en arrière et ajoutez au moins un service pour pouvoir payer."
     },
+    "share": {
+      "button": "Envoyer ce devis sur WhatsApp",
+      "intro": "Bonjour Afford Egypt ! Je souhaite me renseigner sur ce devis.",
+      "details": "Voyageurs : {{travelers}} · Date de départ : {{date}}",
+      "dateUnknown": "À déterminer",
+      "total": "Total estimé : {{amount}}",
+      "day": "Jour {{day}} · {{city}} · {{price}}{{services}}",
+      "pricing": "Calcul de votre devis…",
+      "pricingFailed": "Nous n’avons pas pu calculer votre devis. Réessayez ou modifiez votre itinéraire.",
+      "retry": "Recalculer le prix"
+    },
     "step4": {
       "title": "Demandez votre réservation",
       "subtitle": "Saisissez vos coordonnées et nous confirmerons la disponibilité",

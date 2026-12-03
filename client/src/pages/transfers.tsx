@@ -1,3 +1,4 @@
+import { bookingAnalyticsHeaders, trackBookingRequest } from "@/lib/analytics";
 import { TourPrice } from "@/components/currency-estimate";
 // /transfers — the "Transfer Only" module: book a single transfer
 // (intercity / airport / local) without building a full itinerary.
@@ -394,7 +395,7 @@ export default function TransfersPage() {
 
       const bookingResponse = await fetch("/api/bookings", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...bookingAnalyticsHeaders() },
         body: JSON.stringify({
           quoteId: quote.id,
           travelDate,
@@ -409,6 +410,7 @@ export default function TransfersPage() {
       });
       if (!bookingResponse.ok) throw new Error("Failed to create booking");
       const booking = await bookingResponse.json();
+      trackBookingRequest(booking, "transfer");
 
       setSuccess({
         reference: booking.bookingReference,
